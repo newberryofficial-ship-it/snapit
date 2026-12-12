@@ -7,7 +7,7 @@
 
 How a download works (same logic as Toolora's /download):
   * the link must belong to a supported site (this also blocks SSRF to internal hosts)
-  * YouTube is handled ONLY through RapidAPI (set RAPIDAPI_KEY); every other site goes through yt-dlp
+  * every site goes through yt-dlp
   * yt-dlp fetches the video with a format ladder, then checks the file really has sound (and repairs it if not)
   * "video" options give an MP4 that fits the size cap, "audio" options give the sound only as an MP3
   * Snapchat links are read straight from Snapchat's public page (no watermark when the clean copy exists; if that
@@ -29,11 +29,7 @@ Env vars (all optional):
   FILE_TTL_MINUTES      how long a prepared file stays available before it is deleted (default 30)
   CACHE_MAX_MB          total size of prepared files kept on disk (default 1024)
   DOWNLOAD_DIR          where prepared files are kept (default: <system temp>/snapit_downloads)
-  RAPIDAPI_KEY          your RapidAPI key - required for YouTube links only
-  RAPIDAPI_YT_HOST      the RapidAPI host to call (default: youtube-media-downloader.p.rapidapi.com)
-  RAPIDAPI_YT_PATH      the endpoint path on that host (default: /v2/video/details)
   GRAB_CACHE_SECONDS    how long a look-up is remembered so repeat grabs are instant (default 600)
-  DOWNLOAD_CONNECTIONS  parallel connections used for YouTube files (default 4)
   FRAGMENT_THREADS      parallel fragment downloads inside yt-dlp (default 4)
   KEEP_ALIVE_SECONDS    the service pings its own public address this often so Render never sleeps (default 120; 0 = off)
   KEEP_ALIVE_URL        address to ping (default: RENDER_EXTERNAL_URL, which Render sets automatically)
@@ -46,7 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from itertools import islice
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 import yt_dlp
@@ -76,20 +72,16 @@ CACHE_MAX = int(os.getenv("CACHE_MAX_MB", "1024")) * 1024 * 1024
 DOWNLOAD_DIR = os.getenv("DOWNLOAD_DIR") or os.path.join(tempfile.gettempdir(), "snapit_downloads")
 slots = asyncio.Semaphore(int(os.getenv("MAX_CONCURRENT", "3")))
 grab_slots = asyncio.Semaphore(int(os.getenv("MAX_CONCURRENT_GRABS", "6")))
-RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
-RAPIDAPI_HOST = os.getenv("RAPIDAPI_YT_HOST", "youtube-media-downloader.p.rapidapi.com").strip()
-RAPIDAPI_PATH = os.getenv("RAPIDAPI_YT_PATH", "/v2/video/details").strip()
 INFO_TTL = int(os.getenv("GRAB_CACHE_SECONDS", "600"))
-DL_WORKERS = max(1, int(os.getenv("DOWNLOAD_CONNECTIONS", "4")))
 FRAGMENT_THREADS = max(1, int(os.getenv("FRAGMENT_THREADS", "4")))
 KEEP_ALIVE_SECONDS = int(os.getenv("KEEP_ALIVE_SECONDS", "120"))
 KEEP_ALIVE_URL = (os.getenv("KEEP_ALIVE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
 
 # Only these sites (and their subdomains) are accepted; this also blocks SSRF to internal hosts.
-ALLOWED_HOSTS = ("youtube.com", "youtu.be", "pinterest.com", "pin.it", "snapchat.com",
+ALLOWED_HOSTS = ("pinterest.com", "pin.it", "snapchat.com",
                  "tiktok.com", "twitter.com", "x.com", "t.co", "instagram.com")
 SHORT_HOSTS = ("t.co", "pin.it")  # short links: resolved here, and the final address is checked again
-PLATFORMS = (("youtube.com", "YouTube"), ("youtu.be", "YouTube"), ("pinterest.com", "Pinterest"), ("pin.it", "Pinterest"),
+PLATFORMS = (("pinterest.com", "Pinterest"), ("pin.it", "Pinterest"),
              ("snapchat.com", "Snapchat"), ("tiktok.com", "TikTok"), ("twitter.com", "X"), ("x.com", "X"),
              ("t.co", "X"), ("instagram.com", "Instagram"))
 
@@ -288,7 +280,7 @@ async def keep_alive() -> None:
 
 
 # ----------------------------------------------------------------------------------------------
-# yt-dlp download logic (every site except YouTube)
+# yt-dlp download logic
 # ----------------------------------------------------------------------------------------------
 SORT = ["res", "ext:mp4:m4a"]  # best resolution, preferring MP4/M4A so the result plays on phones
 FRAGMENT = re.compile(r"\.f[\w-]+\.[A-Za-z0-9]+$")  # intermediate streams such as "name.f137.mp4"
@@ -306,11 +298,6 @@ def clear_folder(folder: str) -> None:
                 os.remove(path)
             except OSError:
                 pass
-
-
-def is_youtube(url: str) -> bool:
-    host = (urlparse(url).hostname or "").lower()
-    return host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be" or host.endswith(".youtu.be")
 
 
 def attempts_for(mode: str, height: int | None = None) -> list[dict]:
@@ -457,8 +444,6 @@ def ensure_sound(url: str, folder: str, path: str, height: int | None, base: dic
 
 
 def fetch(url: str, folder: str, mode: str = "video", height: int | None = None, info: dict | None = None) -> str:
-    if is_youtube(url):
-        raise RuntimeError("YouTube links are fetched through RapidAPI, not yt-dlp.")
     base = {
         "outtmpl": os.path.join(folder, "%(title).80B [%(id)s].%(ext)s"),
         "merge_output_format": "mp4",
@@ -957,319 +942,6 @@ def fetch_direct(item: "Item", folder: str) -> str:
 
 
 # ----------------------------------------------------------------------------------------------
-# YouTube through RapidAPI (the only way YouTube links are handled)
-# ----------------------------------------------------------------------------------------------
-# One call to the API's "video details" endpoint returns the title, thumbnail, duration and direct links:
-#   * "videos": ready-made files that already contain sound (usually up to 720p), and
-#   * higher qualities as VIDEO-ONLY files, plus separate "audios".
-# Video-only files have no sound, so those are downloaded together with the best audio track and joined with
-# ffmpeg (no re-encoding of the video). That is what keeps long / high-quality videos from coming out silent.
-PART_BYTES = 8 * 1024 * 1024  # size of each piece downloaded in parallel
-MEDIA_HEADERS = {"User-Agent": BROWSER_UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"}
-rapid = requests.Session()  # keeps the connection to RapidAPI open between calls (faster repeat look-ups)
-YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
-
-
-def youtube_id(url: str) -> str | None:
-    p = urlparse(url)
-    host = (p.hostname or "").lower()
-    if host == "youtu.be" or host.endswith(".youtu.be"):
-        m = re.match(r"^/([A-Za-z0-9_-]{11})", p.path)
-        return m.group(1) if m else None
-    v = (parse_qs(p.query).get("v") or [""])[0]
-    if YT_ID.match(v):
-        return v
-    m = re.match(r"^/(?:shorts|embed|live|v|e)/([A-Za-z0-9_-]{11})", p.path)
-    return m.group(1) if m else None
-
-
-def yt_details(video_id: str, fresh: bool = False) -> dict:
-    """Ask RapidAPI about one video (cached for a few minutes; `fresh` skips the cache after a link expired)."""
-    if not fresh:
-        hit = cache_get("yt:" + video_id)
-        if hit is not None:
-            return hit
-    if not RAPIDAPI_KEY:
-        raise MediaError(503, "YouTube downloads are not switched on yet. The site owner needs to add a RAPIDAPI_KEY on the server.")
-    try:
-        r = rapid.get(f"https://{RAPIDAPI_HOST}{RAPIDAPI_PATH}",
-                      params={"videoId": video_id, "urlAccess": "normal", "videos": "true", "audios": "true"},
-                      headers={"X-RapidAPI-Key": RAPIDAPI_KEY, "X-RapidAPI-Host": RAPIDAPI_HOST},
-                      timeout=(8, 30))
-    except requests.RequestException:
-        raise MediaError(502, "Couldn't reach the YouTube service. Try again in a moment.")
-    if r.status_code in (401, 403):
-        print("RapidAPI refused the key:", r.status_code, r.text[:200])
-        raise MediaError(503, "The YouTube service refused this server's RapidAPI key. The site owner should check RAPIDAPI_KEY and the API subscription.")
-    if r.status_code == 429:
-        raise MediaError(429, "The YouTube service has reached its request limit for now. Try again later.")
-    if not r.ok:
-        raise MediaError(502, f"The YouTube service had a problem ({r.status_code}). Try again in a moment.")
-    try:
-        data = r.json()
-    except ValueError:
-        raise MediaError(502, "The YouTube service sent an unreadable answer. Try again in a moment.")
-    if not isinstance(data, dict) or data.get("status") is False:
-        reason = str(data.get("reason") or data.get("errorId") or "") if isinstance(data, dict) else ""
-        raise MediaError(422, f"YouTube says this video can't be fetched{': ' + reason[:120] if reason else ''}.")
-    cache_put("yt:" + video_id, data)
-    return data
-
-
-def yt_items(block) -> list[dict]:
-    if isinstance(block, dict):
-        block = block.get("items")
-    return [x for x in (block or []) if isinstance(x, dict) and isinstance(x.get("url"), str) and x["url"].startswith("https://")]
-
-
-def yt_streams(data: dict) -> tuple[list[dict], list[dict]]:
-    return yt_items(data.get("videos")), yt_items(data.get("audios"))
-
-
-def item_height(x: dict) -> int | None:
-    m = re.search(r"(\d{3,4})p", str(x.get("quality") or x.get("qualityLabel") or ""))  # "1080p60" -> 1080 (also right for Shorts)
-    if m:
-        return int(m.group(1))
-    h = x.get("height")
-    return int(h) if isinstance(h, (int, float)) and h > 0 else None
-
-
-def item_size(x: dict) -> int:
-    try:
-        return int(x.get("size") or x.get("contentLength") or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def item_mime(x: dict) -> str:
-    return f"{x.get('mimeType') or x.get('mime_type') or ''} {x.get('extension') or ''}".lower()
-
-
-def is_mp4(x: dict) -> bool:
-    m = item_mime(x)
-    return "mp4" in m and "av01" not in m and "vp9" not in m  # H.264 in MP4 plays everywhere
-
-
-def is_aac(x: dict) -> bool:
-    m = item_mime(x)
-    return "mp4a" in m or "audio/mp4" in m or "m4a" in m
-
-
-def best_audio(audios: list[dict], want_aac: bool = False) -> dict | None:
-    return max(audios, key=lambda x: (is_aac(x) if want_aac else False, item_size(x)), default=None)
-
-
-def usable_videos(videos: list[dict], audios: list[dict]) -> list[dict]:
-    """Videos that can become a playable MP4 *with sound* and fit the size cap."""
-    cap = MAX_MB * 1024 * 1024
-    audio_size = max((item_size(a) for a in audios), default=0)
-    out = []
-    for x in videos:
-        has = bool(x.get("hasAudio"))
-        if has and not is_mp4(x):
-            continue  # a finished file in an odd container: skip it rather than save a broken .mp4
-        if not has and not audios:
-            continue  # video-only and nothing to join it with: would be silent
-        if item_size(x) and item_size(x) + (0 if has else audio_size) > cap:
-            continue
-        out.append(x)
-    return out
-
-
-def pick_video(usable: list[dict], height: int | None) -> dict | None:
-    pool = usable
-    if height is not None:
-        known = [x for x in usable if item_height(x)]
-        exact = [x for x in known if item_height(x) == height]
-        if exact:
-            pool = exact
-        else:
-            below = [x for x in known if item_height(x) <= height]  # asked quality vanished: nearest one below
-            top = max((item_height(x) for x in below), default=None)
-            pool = [x for x in below if item_height(x) == top]
-    # at the same height prefer a finished file with sound (no joining needed), then H.264, then the biggest
-    return max(pool, key=lambda x: (bool(x.get("hasAudio")), is_mp4(x), item_size(x)), default=None)
-
-
-def yt_thumbnail(data: dict, video_id: str) -> str:
-    thumbs = [t for t in (data.get("thumbnails") or []) if isinstance(t, dict) and str(t.get("url", "")).startswith("https://")]
-    if thumbs:
-        return max(thumbs, key=lambda t: t.get("width") or 0)["url"]
-    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
-
-
-def too_big() -> MediaError:
-    return MediaError(413, f"That file is larger than the {MAX_MB} MB limit.")
-
-
-_any_host = any_host  # the address itself is still checked by safe_host() inside follow()
-
-
-def _fetch_whole(url: str, part: str, cap: int) -> None:
-    r = follow(url, MEDIA_HEADERS, _any_host, 60)
-    try:
-        if not r.ok:
-            raise MediaError(r.status_code, media_fail_message(r.status_code))
-        size = 0
-        with open(part, "wb") as out:
-            for chunk in r.iter_content(262144):
-                size += len(chunk)
-                if size > cap:
-                    raise too_big()
-                out.write(chunk)
-    except requests.RequestException:
-        raise MediaError(502, media_fail_message(0))
-    finally:
-        r.close()
-
-
-def _fetch_in_parts(url: str, part: str, total: int) -> bool:
-    """Download several slices at once. Returns False if the server doesn't cooperate (the caller then streams normally)."""
-    ranges = [(s, min(s + PART_BYTES, total) - 1) for s in range(0, total, PART_BYTES)]
-    sess = requests.Session()
-
-    def one(rng: tuple[int, int]) -> None:
-        start, end = rng
-        for attempt in range(3):
-            try:
-                r = sess.get(url, headers={**MEDIA_HEADERS, "Range": f"bytes={start}-{end}"}, stream=True,
-                             allow_redirects=False, timeout=(15, 60))
-                try:
-                    if r.status_code != 206:
-                        raise OSError(f"unexpected status {r.status_code}")
-                    pos = start
-                    with open(part, "r+b") as f:
-                        f.seek(start)
-                        for chunk in r.iter_content(262144):
-                            f.write(chunk)
-                            pos += len(chunk)
-                    if pos != end + 1:
-                        raise OSError("short slice")
-                    return
-                finally:
-                    r.close()
-            except (requests.RequestException, OSError):
-                if attempt == 2:
-                    raise
-
-    try:
-        with open(part, "wb") as f:
-            f.truncate(total)
-        with ThreadPoolExecutor(max_workers=DL_WORKERS) as pool:
-            list(pool.map(one, ranges))
-        return True
-    except (requests.RequestException, OSError):
-        return False
-    finally:
-        sess.close()
-
-
-def download_to(url: str, dest: str, cap: int) -> None:
-    """Save one media file. Large files are fetched as parallel slices (much faster than one connection)."""
-    try:
-        r = follow(url, {**MEDIA_HEADERS, "Range": "bytes=0-0"}, _any_host, 30)
-    except requests.RequestException:
-        raise MediaError(502, media_fail_message(0))
-    try:
-        final, ranged, total = r.url, False, 0
-        if r.status_code == 206:
-            tail = r.headers.get("content-range", "").rsplit("/", 1)[-1]
-            total = int(tail) if tail.isdigit() else 0
-            ranged = total > 0
-        elif r.ok:
-            total = int(r.headers.get("content-length") or 0)
-        else:
-            raise MediaError(r.status_code, media_fail_message(r.status_code))
-    finally:
-        r.close()
-    if total > cap:
-        raise too_big()
-    part = dest + ".part"
-    try:
-        if not (ranged and total >= 2 * PART_BYTES and DL_WORKERS > 1 and _fetch_in_parts(final, part, total)):
-            _fetch_whole(final, part, cap)
-        os.replace(part, dest)
-    finally:
-        if os.path.exists(part):
-            try:
-                os.remove(part)
-            except OSError:
-                pass
-
-
-def build_youtube(data: dict, item: "Item", folder: str) -> str:
-    cap = MAX_MB * 1024 * 1024
-    videos, audios = yt_streams(data)
-    out = os.path.join(folder, f"{item.id}.{item.ext}")
-
-    if item.mode == "audio":
-        src = best_audio(audios)
-        if src is None:  # no separate audio offered: take it from the smallest finished video
-            src = min((x for x in videos if x.get("hasAudio")), key=lambda x: item_size(x) or 1 << 60, default=None)
-        if src is None:
-            raise MediaError(422, "YouTube offered no audio for this video.")
-        tmp = os.path.join(folder, "audio.src")
-        download_to(src["url"], tmp, cap)
-        run_ffmpeg(["-i", tmp, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3", out])
-        os.remove(tmp)
-        return out
-
-    video = pick_video(usable_videos(videos, audios), item.height)
-    if video is None:
-        raise MediaError(422, "That quality isn't available for this video. Grab the link again and pick another.")
-    if video.get("hasAudio"):  # already a complete file
-        download_to(video["url"], out, cap)
-        return out
-
-    audio = best_audio(audios, want_aac=is_mp4(video))
-    vtmp, atmp = os.path.join(folder, "video.src"), os.path.join(folder, "audio.src")
-    with ThreadPoolExecutor(max_workers=2) as pool:  # picture and sound download at the same time
-        jobs = [pool.submit(download_to, video["url"], vtmp, cap), pool.submit(download_to, audio["url"], atmp, cap)]
-        for j in jobs:
-            j.result()
-    run_ffmpeg(["-i", vtmp, "-i", atmp, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
-                *(["-c:a", "copy"] if is_aac(audio) else ["-c:a", "aac", "-b:a", "192k"]),
-                "-shortest", "-movflags", "+faststart", "-f", "mp4", out])
-    for t in (vtmp, atmp):
-        os.remove(t)
-    if os.path.getsize(out) > cap:
-        raise too_big()
-    return out
-
-
-def fetch_youtube(item: "Item", folder: str) -> str:
-    vid = item.yt["id"]
-    for attempt in (0, 1):
-        data = yt_details(vid, fresh=attempt == 1)
-        try:
-            return build_youtube(data, item, folder)
-        except MediaError as e:
-            if attempt == 0 and e.status in (403, 404, 410):  # the links in the answer expire: ask once more for new ones
-                clear_folder(folder)
-                continue
-            raise
-    raise MediaError(502, media_fail_message(0))
-
-
-def youtube_options(video_id: str, data: dict) -> list[dict]:
-    title = clean_title(data.get("title"))
-    videos, audios = yt_streams(data)
-    usable = usable_videos(videos, audios)
-    link = f"https://www.youtube.com/watch?v={video_id}"
-    heights = sorted({item_height(x) for x in usable if item_height(x)}, reverse=True)[:4]
-    out = []
-    for h in heights or ([None] if usable else []):
-        it = register(source=link, mode="video", title=title, ext="mp4", height=h, yt={"id": video_id})
-        out.append(option(it, f"Video · {h}p" if h else "Video"))
-    if audios or any(x.get("hasAudio") for x in videos):
-        it = register(source=link, mode="audio", title=title, ext="mp3", yt={"id": video_id})
-        out.append(option(it, "Audio"))
-    if not out:
-        raise too_big() if videos else MediaError(422, "No downloadable video or audio was found for this link.")
-    return out
-
-
-# ----------------------------------------------------------------------------------------------
 # Prepared downloads: grab -> options -> prepare (probe) -> file
 # ----------------------------------------------------------------------------------------------
 @dataclass
@@ -1281,7 +953,6 @@ class Item:
     ext: str
     height: int | None = None        # the quality the visitor picked (None = best)
     direct: dict | None = None       # Snapchat: {"url": media address, "kind": "video" | "image"}
-    yt: dict | None = None           # YouTube (RapidAPI): {"id": video id}
     media: dict | None = None        # TikTok / Instagram / X read by social.py: {"platform", "type", "index", "post"}
     note: str | None = None          # a plain-language remark shown after the file is ready (e.g. watermark fallback)
     info: dict | None = None         # yt-dlp's look-up result, reused by the download while it is fresh
@@ -1465,8 +1136,6 @@ def rescue(item: Item, folder: str) -> str | None:
 
 
 def build(item: Item, folder: str) -> str:
-    if item.yt:
-        return fetch_youtube(item, folder)
     if item.direct:
         return fetch_direct(item, folder)
     if item.media:
@@ -1655,24 +1324,6 @@ async def grab(req: Req, request: Request):
         raise HTTPException(502, "Could not open that link. Check it or try again.")
 
     platform = platform_of(url)
-    if is_youtube(url):  # YouTube: RapidAPI only
-        vid = youtube_id(url)
-        if not vid:
-            raise HTTPException(400, "That YouTube link doesn't point to a single video. Paste a video, Shorts or youtu.be link.")
-        async with grab_slots:
-            try:
-                data = await asyncio.to_thread(yt_details, vid)
-                options = youtube_options(vid, data)
-            except MediaError as e:
-                raise HTTPException(e.status if 400 <= e.status < 600 else 502, str(e))
-        length = data.get("lengthSeconds") or data.get("duration")
-        try:
-            length = float(length)
-        except (TypeError, ValueError):
-            length = None
-        return {"title": clean_title(data.get("title")), "platform": platform, "thumbnail": yt_thumbnail(data, vid),
-                "duration": length, "options": options, "preview": pick_preview(options)}
-
     async with grab_slots:
         if is_snap_host((urlparse(url).hostname or "").lower()):
             snap = await asyncio.to_thread(grab_snapchat_cached, url)

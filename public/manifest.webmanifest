@@ -2,7 +2,7 @@
   "id": "/",
   "name": "SnapIT — Video downloads, made simple",
   "short_name": "SnapIT",
-  "description": "Paste a YouTube, Pinterest, Snapchat, TikTok, X or Instagram link and grab the video or audio.",
+  "description": "Paste a Pinterest, Snapchat, TikTok, X or Instagram link and grab the video or audio.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

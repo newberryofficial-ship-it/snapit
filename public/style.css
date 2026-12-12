@@ -12,7 +12,6 @@
   --glass-solid: oklch(.98 .006 270 / .94);
   --glass-highlight: oklch(1 0 0 / .78);
   --coral: oklch(.64 .2 22);
-  --youtube: oklch(.57 .23 27);
   --pinterest: oklch(.53 .23 20);
   --x: oklch(.22 .01 275);
   --snapchat: oklch(.3 .012 275);
@@ -76,7 +75,6 @@ a { color: inherit; }
 
 .platform-logo { display: inline-flex; width: 18px; height: 18px; flex-shrink: 0; align-items: center; justify-content: center; }
 .platform-logo svg { width: 100%; height: 100%; display: block; }
-.logo-youtube { color: var(--youtube); }
 .logo-pinterest { color: var(--pinterest); }
 .logo-snapchat, .logo-tiktok, .logo-instagram { color: var(--snapchat); }
 .logo-x { color: var(--x); }
@@ -244,7 +242,6 @@ a { color: inherit; }
   --glass: oklch(.24 .028 265 / .55);
   --glass-solid: oklch(.22 .026 265 / .94);
   --glass-highlight: oklch(.8 .04 265 / .16);
-  --youtube: oklch(.72 .2 27);
   --pinterest: oklch(.73 .19 20);
   --x: oklch(.93 .01 260);
   --snapchat: oklch(.93 .01 260);
@@ -267,11 +264,10 @@ a { color: inherit; }
 .switch-thumb svg { width: 16px; height: 16px; color: var(--primary); }
 [data-theme="dark"] .switch-thumb { transform: translateX(40px) rotate(360deg); }
 .platform-picker { position: relative; isolation: isolate; --platform-size: 52px; --platform-gap: 4px; --platform-inset: 7px; --platform-index: 0; }
-.platform-picker[data-platform="pinterest"] { --platform-index: 1; }
-.platform-picker[data-platform="snapchat"] { --platform-index: 2; }
-.platform-picker[data-platform="tiktok"] { --platform-index: 3; }
-.platform-picker[data-platform="x"] { --platform-index: 4; }
-.platform-picker[data-platform="instagram"] { --platform-index: 5; }
+.platform-picker[data-platform="snapchat"] { --platform-index: 1; }
+.platform-picker[data-platform="tiktok"] { --platform-index: 2; }
+.platform-picker[data-platform="x"] { --platform-index: 3; }
+.platform-picker[data-platform="instagram"] { --platform-index: 4; }
 .platform-glass { pointer-events: none; position: absolute; left: var(--platform-inset); top: var(--platform-inset); width: var(--platform-size); height: 44px; border-radius: 9px; background: var(--glass-highlight); border: 1px solid var(--border); box-shadow: var(--soft-shadow), inset 0 1px 0 var(--glass-highlight); backdrop-filter: blur(12px); transform: translateX(calc(var(--platform-index) * (var(--platform-size) + var(--platform-gap)))); transition: transform .65s cubic-bezier(.22,.85,.25,1), background .6s; z-index: -1; }
 .platform-button { position: relative; }
 .logo-instagram { color: var(--coral); }
