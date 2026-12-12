@@ -139,6 +139,33 @@ a { color: inherit; }
 .results-heading span { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13px; }
 .results-heading svg { width: 17px; height: 17px; }
 .results-heading small { font-size: 10px; color: var(--muted-foreground); }
+.preview-card { display: flex; gap: 14px; align-items: center; background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0 12px; backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); animation: arrive .5s ease both; }
+.preview-thumb { position: relative; flex: 0 0 auto; width: 160px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--border); display: grid; place-items: center; }
+.preview-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.preview-fallback { display: none; opacity: .5; }
+.preview-fallback svg { width: 26px; height: 26px; }
+.preview-thumb.is-empty .preview-fallback { display: block; }
+.preview-time { position: absolute; right: 5px; bottom: 5px; background: rgba(0,0,0,.72); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 4px; }
+.preview-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.preview-text strong { font-size: 14px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.preview-text small { font-size: 11px; color: var(--muted-foreground); }
+.preview-note { color: var(--destructive, #c0392b); line-height: 1.5; }
+/* Play button over the middle of the thumbnail */
+.preview-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 44px; height: 44px; padding: 0; border: 1.5px solid rgba(255,255,255,.85); border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.5); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: 0 4px 18px rgba(0,0,0,.35); cursor: pointer; transition: transform .2s ease, background .2s ease; z-index: 2; }
+.preview-play svg { width: 20px; height: 20px; margin-left: 2px; } /* nudged so the triangle looks centred */
+.preview-play:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.1); background: rgba(0,0,0,.68); }
+.preview-play:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.preview-play:disabled { cursor: progress; }
+.preview-play .spinner { display: grid; place-items: center; }
+.preview-play .spinner svg { margin-left: 0; }
+.preview-thumb.has-play .preview-fallback { display: none; }
+.preview-thumb.is-busy img { filter: brightness(.7); }
+/* While playing, the video fills exactly the thumbnail's own box: same size, same position */
+.preview-play[hidden] { display: none; }
+.preview-thumb.is-playing { background: #000; }
+.preview-thumb.is-playing video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.preview-thumb.is-playing img, .preview-thumb.is-playing .preview-time { display: none; }
+@media (max-width: 520px) { .preview-thumb { width: 110px; } .preview-play { width: 36px; height: 36px; } .preview-play svg { width: 16px; height: 16px; } }
 .download-row { display: flex; gap: 14px; align-items: center; background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin: 8px 0; backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); animation: arrive .5s ease both; }
 .format-icon { width: 36px; height: 36px; display: grid; place-items: center; background: var(--accent); border-radius: 8px; color: var(--primary); }
 .format-icon svg { width: 18px; height: 18px; }
@@ -320,3 +347,24 @@ a { color: inherit; }
 .star-45 { left: 72%; top: 88%; animation-delay: -3.0s; }
 .star-46 { left: 9%; top: 16%; animation-delay: -4.1s; }
 .star-47 { left: 46%; top: 39%; animation-delay: -5.2s; }
+
+/* PWA: install button */
+.install-btn { padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--foreground); background: var(--glass); border: 1px solid var(--border); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); transition: background .2s, transform .2s; }
+.install-btn:hover { background: var(--glass-highlight); transform: translateY(-1px); }
+.install-btn[hidden] { display: none; }
+.header-right { display: flex; align-items: center; gap: 10px; }
+
+/* Browser extension dialog */
+a.grab-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.ext-modal { max-height: 90vh; overflow-y: auto; }
+.ext-modal .grab-button { margin: 4px 0 14px; }
+.ext-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; text-align: left; }
+.ext-steps code, .ext-address code { background: var(--accent); padding: 1px 6px; border-radius: 5px; font-size: 13px; word-break: break-all; }
+.ext-address { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.ext-address .glass-button { padding: 5px 12px; font-size: 13px; }
+a.grab-button[hidden] { display: none; }
+.ext-steps code { white-space: nowrap; word-break: normal; }
+.ext-address code { white-space: normal; word-break: break-all; }
+
+/* A remark from the server shown under a finished download (not an error) */
+.row-error.is-info { color: var(--muted-foreground); }

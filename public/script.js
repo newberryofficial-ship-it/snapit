@@ -6,6 +6,34 @@
 const API_BASE = '';
 const ENDPOINT = API_BASE + '/api/grab';
 
+/* Wake-up: the first request after a long break can be slow while the server starts. Pinging /api/health as soon
+   as the page opens (and whenever the tab comes back) lets it wake up while the visitor is still pasting a link. */
+let lastWarm = 0;
+function warmUp() {
+  if (Date.now() - lastWarm < 60000) return;
+  lastWarm = Date.now();
+  fetch(API_BASE + '/api/health', { cache: 'no-store' }).catch(() => {});
+}
+warmUp();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) warmUp(); });
+
+/* POST that tries again (up to 3 times) when the server is still waking up: network error, or a gateway page
+   instead of our JSON answer. Real answers from SnapIT (including its error messages) are returned straight away. */
+async function postWithRetry(url, init) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(url, init);
+      const isJson = (res.headers.get('content-type') || '').includes('application/json');
+      if (isJson || ![502, 503, 504].includes(res.status)) return res;
+      last = res;
+    } catch (e) { last = e; }
+    await new Promise(r => setTimeout(r, 2500));
+  }
+  if (last instanceof Response) return last;
+  throw last;
+}
+
 const PLATFORMS = [
   { id: 'youtube',   name: 'YouTube',   hosts: ['youtube.com', 'youtu.be'] },
   { id: 'pinterest', name: 'Pinterest', hosts: ['pinterest.com', 'pin.it'] },
@@ -26,6 +54,7 @@ const LOGOS = {
 
 const STROKE = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 const ICONS = {
+  image: `<svg viewBox="0 0 24 24" ${STROKE}><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>`,
   download: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>`,
   close: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
   shield: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>`,
@@ -35,6 +64,7 @@ const ICONS = {
   check: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M20 6 9 17l-5-5"/></svg>`,
   sparkles: `<svg viewBox="0 0 24 24" ${STROKE}><path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/></svg>`,
   arrowUpRight: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>`,
   loader: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`,
 };
 
@@ -104,8 +134,14 @@ function showError(message) {
   status.querySelector('.result-message').appendChild(dismiss);
 }
 
+let slowTimer = null;
 function showLoading() {
-  status.innerHTML = `<div class="loading-status"><span class="loading-dots"><i></i><i></i><i></i></span>Finding your moment…</div>`;
+  status.innerHTML = `<div class="loading-status"><span class="loading-dots"><i></i><i></i><i></i></span><span class="loading-text">Finding your moment…</span></div>`;
+  clearTimeout(slowTimer);
+  slowTimer = setTimeout(() => {   // still waiting after 7s: the server is probably waking up
+    const t = status.querySelector('.loading-text');
+    if (t && loading) t.textContent = 'Waking things up, almost there…';
+  }, 7000);
 }
 
 /* Video titles come from other people's uploads, so never put them into HTML raw. */
@@ -134,6 +170,7 @@ async function startDownload(btn, note, o) {
   btn.classList.add('is-busy');
   btn.innerHTML = `<span class="spinner">${ICONS.loader}</span> Preparing`;
   note.hidden = true;
+  note.classList.remove('is-info');
   const href = API_BASE + o.url;
   try {
     const res = await fetch(href + '?probe=1');
@@ -141,6 +178,8 @@ async function startDownload(btn, note, o) {
     try { data = await res.json(); } catch {}
     if (!res.ok || data.error) throw new Error(data.error || 'The file could not be fetched. Try another option, or grab the link again.');
     triggerDownload(href + '?t=' + Date.now());
+    /* A plain-language remark from the server, e.g. "the standard copy was saved, it may show a watermark". */
+    if (typeof data.note === 'string' && data.note) { note.textContent = data.note; note.classList.add('is-info'); note.hidden = false; }
     btn.classList.remove('is-busy');
     btn.classList.add('is-done');
     btn.innerHTML = `Started ${ICONS.check}`;
@@ -148,6 +187,7 @@ async function startDownload(btn, note, o) {
   } catch (e) {
     btn.classList.remove('is-busy');
     btn.innerHTML = DOWNLOAD_LABEL;
+    note.classList.remove('is-info');
     note.textContent = e instanceof TypeError ? 'Could not reach the SnapIT server. Check your connection and try again.' : e.message;
     note.hidden = false;
   } finally {
@@ -155,18 +195,125 @@ async function startDownload(btn, note, o) {
   }
 }
 
-function showResults(options) {
+function fmtDuration(sec) {
+  if (typeof sec !== 'number' || !isFinite(sec) || sec <= 0) return '';
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+
+/* Play button: the server prepares the video (the same file the Download button would give), then it plays inline.
+   If the browser cannot play that format, the message says so and the download buttons still work. */
+async function playPreview({ card, media, play, note, thumb, src }) {
+  if (play.disabled) return;
+  play.disabled = true;
+  media.classList.add('is-busy');
+  play.innerHTML = `<span class="spinner">${ICONS.loader}</span>`;
+  play.setAttribute('aria-label', 'Loading video');
+  note.hidden = true;
+  const reset = msg => {
+    media.classList.remove('is-busy');
+    play.disabled = false;
+    play.innerHTML = ICONS.play;
+    play.setAttribute('aria-label', 'Play video');
+    if (msg) { note.textContent = msg; note.hidden = false; }
+  };
+  try {
+    const res = await fetch(src + '?probe=1');
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok || data.error) throw new Error(data.error || 'The video could not be loaded. Try again, or use a download button.');
+  } catch (e) {
+    reset(e instanceof TypeError ? 'Could not reach the SnapIT server. Check your connection and try again.' : e.message);
+    return;
+  }
+  if (!media.isConnected) return; // a new link was grabbed meanwhile
+  const video = document.createElement('video');
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.setAttribute('playsinline', '');
+  if (thumb) video.poster = thumb;
+  video.addEventListener('error', () => {
+    video.remove();
+    media.classList.remove('is-playing');
+    play.hidden = false;
+    reset('This video can\u2019t be played in your browser, but the download buttons below still work.');
+  }, { once: true });
+  video.src = src + '?inline=1&t=' + Date.now();
+  media.appendChild(video);
+  media.classList.remove('is-busy');
+  media.classList.add('is-playing');
+  play.hidden = true;
+  play.innerHTML = ICONS.play; // no spinner left behind
+  video.play().catch(() => {}); // if the browser wants a tap first, the player's own play button is right there
+}
+
+/* Thumbnail + title card shown above the download buttons. */
+function previewCard(info) {
+  const card = document.createElement('div');
+  card.className = 'preview-card';
+  const media = document.createElement('div');
+  media.className = 'preview-thumb';
+  const thumb = typeof info.thumbnail === 'string' && info.thumbnail.startsWith('https://') ? info.thumbnail : '';
+  if (thumb) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer'; // several video sites block images shown on other websites
+    img.src = thumb;
+    img.addEventListener('error', () => { img.remove(); media.classList.add('is-empty'); });
+    media.appendChild(img);
+  } else media.classList.add('is-empty');
+  const fallback = document.createElement('span');
+  fallback.className = 'preview-fallback';
+  fallback.innerHTML = ICONS.download;
+  media.appendChild(fallback);
+  const d = fmtDuration(info.duration);
+  if (d) { const t = document.createElement('span'); t.className = 'preview-time'; t.textContent = d; media.appendChild(t); }
+  const text = document.createElement('div');
+  text.className = 'preview-text';
+  const title = document.createElement('strong');
+  title.textContent = info.title || 'Your video';
+  const plat = document.createElement('small');
+  plat.textContent = info.platform || '';
+  const note = document.createElement('small');
+  note.className = 'preview-note';
+  note.hidden = true;
+  note.setAttribute('role', 'alert');
+  text.appendChild(title);
+  text.appendChild(plat);
+  text.appendChild(note);
+  /* Play button in the middle of the thumbnail: streams the fetched video right here on the page. */
+  if (typeof info.preview === 'string' && info.preview.startsWith('/api/download/')) {
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'preview-play';
+    play.setAttribute('aria-label', 'Play video');
+    play.title = 'Play video';
+    play.innerHTML = ICONS.play;
+    media.classList.add('has-play');
+    play.addEventListener('click', () => playPreview({ card, media, play, note, thumb, src: API_BASE + info.preview }));
+    media.appendChild(play);
+  }
+  card.appendChild(media);
+  card.appendChild(text);
+  return card;
+}
+
+function showResults(options, info) {
+  info = info || {};
   clearStatus(); // remove the "Finding your moment…" loader before showing the list
   const wrap = document.createElement('div');
   wrap.className = 'results';
   wrap.innerHTML = `<div class="results-heading"><span>${ICONS.check} Your moment is ready</span><small>Quality depends on the original video</small></div>`;
+  wrap.appendChild(previewCard(info));
   options.forEach((o, i) => {
     const row = document.createElement('div');
     row.className = 'download-row';
     row.style.animationDelay = (i * 0.07) + 's';
     const audio = String(o.format).toUpperCase() === 'MP3';
     row.innerHTML =
-      `<div class="format-icon">${audio ? ICONS.headphones : ICONS.download}</div>` +
+      `<div class="format-icon">${audio ? ICONS.headphones : o.kind === 'image' ? ICONS.image : ICONS.download}</div>` +
       `<div class="download-detail"><strong>${esc(o.label)} <span>${esc(o.format)}</span></strong><small title="${esc(o.filename)}">${esc(o.filename)}</small></div>`;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -186,6 +333,7 @@ function showResults(options) {
 
 function setLoading(state) {
   loading = state;
+  if (!state) clearTimeout(slowTimer);
   form.classList.toggle('is-loading', state);
   input.disabled = state;
   grabBtn.disabled = state;
@@ -239,7 +387,7 @@ async function submit(event) {
   }
 
   try {
-    const res = await fetch(ENDPOINT, {
+    const res = await postWithRetry(ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: value }),
@@ -249,7 +397,7 @@ async function submit(event) {
     catch { data = { error: 'The SnapIT server did not respond properly. Try again in a moment.' }; }
     setLoading(false);
     if (data.error) showError(data.error);
-    if (Array.isArray(data.options) && data.options.length) showResults(data.options);
+    if (Array.isArray(data.options) && data.options.length) showResults(data.options, data);
     else if (!data.error) showError('Nothing came back for that link. Try another one.');
   } catch {
     setLoading(false);
@@ -312,3 +460,63 @@ themeSwitch.addEventListener('click', async () => {
  }
  themeSwitch.disabled = false;
 });
+
+
+/* ============ PWA: service worker, install button, share target ============ */
+if ('serviceWorker' in navigator) {
+ window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+
+/* "Install app" button (Chrome, Edge, Android). iOS has no install prompt: use Share > Add to Home Screen. */
+const installBtn = document.getElementById('install-btn');
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; installBtn.hidden = false; });
+installBtn.addEventListener('click', async () => {
+ if (!installEvent) return;
+ installEvent.prompt();
+ try { await installEvent.userChoice; } catch {}
+ installEvent = null; installBtn.hidden = true;
+});
+window.addEventListener('appinstalled', () => { installEvent = null; installBtn.hidden = true; });
+
+/* Share target: sharing a link to SnapIT from another app opens it with the link already pasted in. */
+(() => {
+ const q = new URLSearchParams(location.search);
+ const shared = [q.get('url'), q.get('text'), q.get('title')].map(v => (v || '').match(/https?:\/\/\S+/)).find(Boolean);
+ if (!shared) return;
+ updateUrl(shared[0]);
+ history.replaceState(null, '', location.pathname);
+})();
+
+
+/* ============ Browser extension: "Get extension" button + install dialog ============ */
+/* When SnapIT is published in the Chrome Web Store / Edge Add-ons, paste its address here. The dialog then
+   shows a one-click "Add to browser" button above the manual steps. */
+const EXTENSION_STORE_URL = '';
+
+(() => {
+ const btn = document.getElementById('ext-btn');
+ const box = document.getElementById('ext-modal');
+ const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches;
+ const isChromium = /Chrome|Chromium|Edg\//.test(navigator.userAgent);
+ if (!btn || !box || !isDesktop || !isChromium) return; // the extension only works in desktop Chromium browsers
+ btn.hidden = false;
+ document.getElementById('ext-spark').innerHTML = ICONS.sparkles;
+ document.getElementById('ext-close').innerHTML = ICONS.close;
+ const address = document.getElementById('ext-address');
+ address.textContent = location.origin;
+ const store = document.getElementById('ext-store');
+ if (EXTENSION_STORE_URL) { store.href = EXTENSION_STORE_URL; store.hidden = false; }
+ const open = () => { box.hidden = false; };
+ const close = () => { box.hidden = true; };
+ btn.addEventListener('click', open);
+ document.getElementById('ext-close').addEventListener('click', close);
+ box.addEventListener('click', e => { if (e.target === box) close(); });
+ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) close(); });
+ const copy = document.getElementById('ext-copy');
+ copy.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(location.origin); copy.textContent = 'Copied'; }
+  catch { const r = document.createRange(); r.selectNodeContents(address); const s = getSelection(); s.removeAllRanges(); s.addRange(r); copy.textContent = 'Select + copy'; }
+  setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
+ });
+})();
