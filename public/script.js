@@ -35,7 +35,6 @@ async function postWithRetry(url, init) {
 }
 
 const PLATFORMS = [
-  { id: 'youtube',   name: 'YouTube',   hosts: ['youtube.com', 'youtu.be'] },
   { id: 'pinterest', name: 'Pinterest', hosts: ['pinterest.com', 'pin.it'] },
   { id: 'snapchat',  name: 'Snapchat',  hosts: ['snapchat.com'] },
   { id: 'tiktok',    name: 'TikTok',    hosts: ['tiktok.com'] },
@@ -44,7 +43,6 @@ const PLATFORMS = [
 ];
 
 const LOGOS = {
-  youtube: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22 7s-.2-1.5-.8-2.1c-.8-.8-1.6-.8-2-.9C16.4 3.8 12 3.8 12 3.8s-4.4 0-7.2.2c-.4.1-1.2.1-2 .9C2.2 5.5 2 7 2 7s-.2 1.8-.2 3.5v1.6c0 1.8.2 3.5.2 3.5s.2 1.5.8 2.1c.8.8 1.8.8 2.3.9 1.6.2 6.9.2 6.9.2s4.4 0 7.2-.2c.4-.1 1.2-.1 2-.9.6-.6.8-2.1.8-2.1s.2-1.7.2-3.5v-1.6C22.2 8.8 22 7 22 7Z"/><path d="m10 8 6 3.5-6 3.5Z" class="logo-cutout"/></svg>',
   pinterest: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.6 19.3c0-.8 0-1.8.2-2.7l1.3-5.4s-.3-.7-.3-1.7c0-1.6.9-2.7 2-2.7.9 0 1.3.7 1.3 1.5 0 .9-.6 2.4-.9 3.7-.3 1.1.5 2 1.6 2 1.9 0 3.3-2 3.3-5 0-2.6-1.9-4.4-4.5-4.4-3.1 0-4.9 2.3-4.9 4.7 0 .9.3 1.9.8 2.4l.2.6-.3 1c0 .2-.2.3-.5.2-1.3-.6-2.1-2.3-2.1-4.2 0-3.4 2.5-6.5 7.1-6.5 3.7 0 6.6 2.6 6.6 6.2 0 3.7-2.4 6.7-5.6 6.7-1.1 0-2.2-.6-2.6-1.3l-.7 2.7c-.2 1-.9 1.9-1.4 2.6A10 10 0 1 0 12 2Z"/></svg>',
   snapchat: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-3.5 0-5 2.7-5 5.8l.1 2c-.8.4-1.5-.7-2.2-.1-.9.9 1.4 1.7 1.6 2.1-.6 2.6-2.4 3.5-4 4.2-.7.4-.5.9.6 1.1l1.7.5.4 1.5c.2.5 1.5.1 2.4.4 1.4.4 2.5 1.5 4.4 1.5s3-1.1 4.4-1.5c.9-.3 2.2.1 2.4-.4l.4-1.5 1.7-.5c1.1-.2 1.3-.7.6-1.1-1.6-.7-3.4-1.6-4-4.2.2-.4 2.5-1.2 1.6-2.1-.7-.6-1.4.5-2.2.1l.1-2C17 4.7 15.5 2 12 2Z"/></svg>',
   tiktok: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 2c.4 2.6 1.8 4.2 4.4 4.4v3.4a9.3 9.3 0 0 1-4.4-1.2v7.3a6.3 6.3 0 1 1-5.5-6.2v3.5a2.9 2.9 0 1 0 2.1 2.7V2Z"/></svg>',
@@ -78,7 +76,7 @@ const grabIcon = document.getElementById('grab-icon');
 const grabText = document.querySelector('.grab-text');
 const clearBtn = document.getElementById('clear-btn');
 
-let platform = 'youtube';
+let platform = 'pinterest';
 let loading = false;
 
 function detectPlatform(value) {
@@ -419,8 +417,11 @@ document.getElementById('modal-close').innerHTML = ICONS.close;
 
 /* About dialog */
 const modal = document.getElementById('modal');
-const openModal = () => { modal.hidden = false; };
-const closeModal = () => { modal.hidden = true; };
+const aboutBtn = document.getElementById('about-btn');
+const openModal = () => { modal.hidden = false; document.getElementById('modal-close').focus(); };
+const closeModal = () => { modal.hidden = true; aboutBtn.focus(); };
+
+aboutBtn.addEventListener('click', openModal);
 
 document.getElementById('modal-close').addEventListener('click', closeModal);
 document.getElementById('modal-done').addEventListener('click', closeModal);
@@ -486,37 +487,4 @@ window.addEventListener('appinstalled', () => { installEvent = null; installBtn.
  if (!shared) return;
  updateUrl(shared[0]);
  history.replaceState(null, '', location.pathname);
-})();
-
-
-/* ============ Browser extension: "Get extension" button + install dialog ============ */
-/* When SnapIT is published in the Chrome Web Store / Edge Add-ons, paste its address here. The dialog then
-   shows a one-click "Add to browser" button above the manual steps. */
-const EXTENSION_STORE_URL = '';
-
-(() => {
- const btn = document.getElementById('ext-btn');
- const box = document.getElementById('ext-modal');
- const isDesktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && !matchMedia('(pointer: coarse)').matches;
- const isChromium = /Chrome|Chromium|Edg\//.test(navigator.userAgent);
- if (!btn || !box || !isDesktop || !isChromium) return; // the extension only works in desktop Chromium browsers
- btn.hidden = false;
- document.getElementById('ext-spark').innerHTML = ICONS.sparkles;
- document.getElementById('ext-close').innerHTML = ICONS.close;
- const address = document.getElementById('ext-address');
- address.textContent = location.origin;
- const store = document.getElementById('ext-store');
- if (EXTENSION_STORE_URL) { store.href = EXTENSION_STORE_URL; store.hidden = false; }
- const open = () => { box.hidden = false; };
- const close = () => { box.hidden = true; };
- btn.addEventListener('click', open);
- document.getElementById('ext-close').addEventListener('click', close);
- box.addEventListener('click', e => { if (e.target === box) close(); });
- document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) close(); });
- const copy = document.getElementById('ext-copy');
- copy.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(location.origin); copy.textContent = 'Copied'; }
-  catch { const r = document.createRange(); r.selectNodeContents(address); const s = getSelection(); s.removeAllRanges(); s.addRange(r); copy.textContent = 'Select + copy'; }
-  setTimeout(() => { copy.textContent = 'Copy'; }, 2000);
- });
 })();

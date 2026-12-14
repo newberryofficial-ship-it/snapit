@@ -3,13 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SnapIT — Video downloads, made simple</title>
-  <meta name="description" content="Paste a YouTube, Pinterest, Snapchat, TikTok, X or Instagram link and grab the video, photos or audio.">
-  <meta property="og:title" content="SnapIT — Video downloads, made simple">
-  <meta property="og:description" content="A little link. A moment worth keeping. Video and audio downloads with SnapIT.">
+  <title>SnapIT: Free Video Downloader for TikTok, Instagram, X &amp; More</title>
+  <meta name="description" content="Paste a TikTok, Instagram, X, Snapchat or Pinterest link and download the video, photos or audio. Free to use, no sign-up needed.">
+  <link rel="canonical" href="https://snapitapp.download/">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  <meta property="og:title" content="SnapIT: Free Video Downloader for TikTok, Instagram, X &amp; More">
+  <meta property="og:description" content="Paste a link from TikTok, Instagram, X, Snapchat or Pinterest and download the video, photos or audio.">
   <meta property="og:type" content="website">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:site_name" content="SnapIT">
+  <meta property="og:url" content="https://snapitapp.download/">
+  <meta property="og:image" content="https://snapitapp.download/icons/icon-512.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#1e1b4b">
   <meta name="mobile-web-app-capable" content="yes">
@@ -19,7 +25,38 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=12">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://snapitapp.download/#website",
+      "url": "https://snapitapp.download/",
+      "name": "SnapIT",
+      "alternateName": [
+        "SnapIT App",
+        "snapitapp.download"
+      ],
+      "inLanguage": "en"
+    },
+    {
+      "@type": "WebApplication",
+      "@id": "https://snapitapp.download/#app",
+      "url": "https://snapitapp.download/",
+      "name": "SnapIT",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Any (web browser)",
+      "description": "Paste a TikTok, Instagram, X, Snapchat or Pinterest link and download the video, photos or audio.",
+      "image": "https://snapitapp.download/icons/icon-512.png",
+      "isPartOf": {
+        "@id": "https://snapitapp.download/#website"
+      }
+    }
+  ]
+}
+  </script>
 </head>
 <body>
 <div class="snap-page">
@@ -33,7 +70,6 @@
       <span class="brand-symbol" id="brand-symbol"></span>SnapIT<span class="brand-dot">.</span>
     </a>
     <div class="header-right">
-      <button type="button" class="install-btn" id="ext-btn" hidden>Get extension</button>
       <button type="button" class="install-btn" id="install-btn" hidden>Install app</button>
       <button type="button" class="theme-switch" id="theme-switch" role="switch" aria-checked="false" aria-label="Dark mode" title="Switch to dark mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg><span class="switch-thumb"></span></button>
     </div>
@@ -47,7 +83,7 @@
     <section class="download-area" aria-label="Video downloader">
       <form class="link-box" id="link-form" autocomplete="off">
         <div class="input-platform" id="input-platform"></div>
-        <input id="link-input" aria-label="Video link" placeholder="Paste a YouTube video link here…" spellcheck="false" autocapitalize="off" type="text">
+        <input id="link-input" aria-label="Video link" placeholder="Paste a Pinterest video link here…" spellcheck="false" autocapitalize="off" type="text">
         <button type="button" class="icon-button" id="clear-btn" aria-label="Clear list" title="Clear list"></button>
         <button type="submit" class="grab-button" id="grab-btn" aria-label="Grab video">
           <span class="grab-icon" id="grab-icon"></span><span class="grab-text">Grab video</span>
@@ -70,41 +106,35 @@
 
   <footer class="site-footer">
     <span>© 2026 SnapIT</span>
-    <p>Made for the moments you love.</p>
+    <button type="button" class="footer-link" id="about-btn" aria-haspopup="dialog">How it works &amp; FAQ</button>
   </footer>
 
   <div class="modal-backdrop" id="modal" hidden>
-    <section class="info-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <section class="info-modal guide" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <button type="button" class="icon-button modal-close" id="modal-close" aria-label="Close dialog"></button>
       <i class="modal-spark" id="modal-spark"></i>
-      <h2 id="modal-title">A moment worth keeping.</h2>
-      <p>SnapIT brings your favorite video links together in one place. Save the moments you own or have permission to download.</p>
-      <p>Available formats, resolution, and watermark-free versions depend on the source and platform. Downloads require a connected processing service.</p>
+      <h2 id="modal-title">How SnapIT works</h2>
+      <div class="guide-body">
+        <p>SnapIT is a free online video downloader. Paste a link from TikTok, Instagram, X, Snapchat or Pinterest and save the video, photos or audio to your device. No account or app needed.</p>
+        <h3>How to download</h3>
+        <ol>
+          <li>Copy the link of the post from the app or your browser.</li>
+          <li>Paste it into the box and press <strong>Grab video</strong>.</li>
+          <li>Pick a quality, or MP3 for audio only, then press <strong>Download</strong>.</li>
+        </ol>
+        <h3>FAQ</h3>
+        <details><summary>Is SnapIT free?</summary><p>Yes. SnapIT is free to use and does not ask you to sign up.</p></details>
+        <details><summary>Which sites does it support?</summary><p>TikTok, Instagram, X (Twitter), Snapchat and Pinterest. On Pinterest, video pins work; photo-only pins are not offered.</p></details>
+        <details><summary>Can I save photos or just the audio?</summary><p>Yes. When a post contains pictures they are offered as JPG files, and a whole carousel can be saved as one ZIP. Videos can also be saved as MP3 audio.</p></details>
+        <details><summary>Will the video have a watermark?</summary><p>It depends on the platform and the post. SnapIT picks the cleanest copy it can find, but some posts only offer a version with a watermark.</p></details>
+        <details><summary>Why does my link not work?</summary><p>Only public posts can be read. Private accounts, deleted posts and links that need a login will not work. Check the link, or try again in a moment.</p></details>
+        <details><summary>Where is my file saved?</summary><p>Like any other download: in your Downloads folder, or in the Files app on iPhone.</p></details>
+        <p class="guide-note">Only download videos you own or have permission to download.</p>
+      </div>
       <button type="button" class="grab-button" id="modal-done">Got it <span class="btn-icon" id="modal-check"></span></button>
     </section>
   </div>
-
-  <div class="modal-backdrop" id="ext-modal" hidden>
-    <section class="info-modal ext-modal" role="dialog" aria-modal="true" aria-labelledby="ext-title">
-      <button type="button" class="icon-button modal-close" id="ext-close" aria-label="Close dialog"></button>
-      <i class="modal-spark" id="ext-spark"></i>
-      <h2 id="ext-title">SnapIT for your browser</h2>
-      <p>Grab videos from any page with one click. Works in Chrome, Edge, Brave and Opera on a computer.</p>
-      <a class="grab-button" id="ext-store" href="#" target="_blank" rel="noopener" hidden>Add to browser</a>
-      <div id="ext-manual">
-        <a class="grab-button" href="extension/snapit-extension.zip" download>Download extension</a>
-        <ol class="ext-steps">
-          <li>Unzip the downloaded file.</li>
-          <li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
-          <li>Click <b>Load unpacked</b> and choose the unzipped folder.</li>
-          <li>Open the SnapIT icon and paste this address, then press <b>Save</b> and <b>Allow</b>:
-            <span class="ext-address"><code id="ext-address"></code><button type="button" class="glass-button" id="ext-copy">Copy</button></span>
-          </li>
-        </ol>
-      </div>
-    </section>
-  </div>
 </div>
-  <script src="script.js?v=9" defer></script>
+  <script src="script.js?v=12" defer></script>
 </body>
 </html>
